@@ -1,11 +1,11 @@
 # Your First Real-Time QNX App in QEMU
 
-Author: FlightCheck team
+Author: dunoil
 Summary: Go from an empty laptop to a real-time QNX 8.0 message passing server running in QEMU, using FlightCheck to check your setup, scaffold the app, and lint it.
 id: your-first-realtime-qnx-app
 categories: qnx, embedded, realtime
 environments: Web
-status: Draft
+status: Published
 feedback link: https://qnx.devpost.com/
 
 ## Overview
@@ -38,6 +38,8 @@ Duration: 5
 Install FlightCheck and run the doctor:
 
 ```
+git clone https://github.com/dunoil/flightcheck.git
+cd flightcheck
 pip install .
 flightcheck doctor
 ```

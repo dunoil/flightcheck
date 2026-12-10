@@ -17,13 +17,23 @@ Lints QNX C sources for common mistakes: unchecked ChannelCreate results, busy w
 
 ## Quick start
 ```
+git clone https://github.com/dunoil/flightcheck.git
+cd flightcheck
 pip install .
 flightcheck doctor
 flightcheck init heartbeat_server
 flightcheck check heartbeat_server/main.c
 ```
 
-Then follow the codelab in `codelab/` to build the scaffolded app with qcc and boot it in QEMU.
+Then follow [Your First Real-Time QNX App in QEMU](codelab/your-first-realtime-qnx-app.md) to build the scaffolded app with qcc and boot it in QEMU.
+
+## Verified evidence
+[EVIDENCE.md](EVIDENCE.md) records the real QNX SDP 8.0 run behind this project: doctor 7/7, a clean qcc build into an ELF QNX binary, lint findings on deliberately broken code, and the scaffolded server booting in QEMU at priority 21.
+
+## Run the tests
+```
+python3 -m unittest discover -s tests -v
+```
 
 ## Build and run details for the scaffolded app
 - QNX version: QNX SDP 8.0 (QNX Everywhere, free for non-commercial use)

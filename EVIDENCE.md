@@ -8,7 +8,7 @@ All results below were produced on 25 Nov 2026 on a Linux host, using the free Q
 - QEMU: qemu-system-x86_64, installed on the host
 
 ## Unit tests
-`python3 -m unittest` in this directory: 4 tests, all pass.
+`python3 -m unittest discover -s tests -v` in this directory: 5 tests, all pass.
 
 ## flightcheck doctor
 Run against the real SDP install:
