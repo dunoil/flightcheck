@@ -33,19 +33,41 @@ class LintTest(unittest.TestCase):
                "while (1) {\n  int r = MsgReceive(chid, buf, 10, NULL);\n}\n")
         self.assertEqual(lint_source(src), [])
 
+    def test_clean_name_attach_server_passes(self):
+        src = ("/* priority inheritance stays on by default */\n"
+               "name_attach_t *attach = name_attach(0, \"demo\", 0);\n"
+               "if (attach == NULL) { return 1; }\n"
+               "while (1) {\n  int r = MsgReceive(attach->chid, buf, 10, NULL);\n}\n")
+        self.assertEqual(lint_source(src), [])
+
+    def test_name_attach_without_msgreceive_flags_fc006(self):
+        src = ("name_attach_t *attach = name_attach(0, \"demo\", 0);\n"
+               "if (attach == NULL) { return 1; }\n")
+        rules = {f.rule for f in lint_source(src)}
+        self.assertIn("FC006-no-msgreceive", rules)
+
 
 class ScaffoldTest(unittest.TestCase):
     def test_scaffold_writes_qnx_files_and_lints_clean(self):
         with tempfile.TemporaryDirectory() as tmp:
             target = scaffold(tmp, "demo_server")
             main_c = open(os.path.join(target, "main.c")).read()
-            self.assertIn("ChannelCreate", main_c)
+            self.assertIn("name_attach", main_c)
             self.assertIn("MsgReceive", main_c)
+            self.assertIn("MsgReply", main_c)
+            client_c = open(os.path.join(target, "heartbeat_client.c")).read()
+            self.assertIn("name_open", client_c)
+            self.assertIn("MsgSend", client_c)
+            self.assertIn("FLIGHTCHECK-CLIENT: sent ping, got %s", client_c)
+            self.assertIn('"ping"', client_c)
             makefile = open(os.path.join(target, "Makefile")).read()
             self.assertIn("qcc", makefile)
             self.assertIn("gcc_ntox86_64", makefile)
+            self.assertIn("heartbeat_client", makefile)
             self.assertEqual(lint_source(main_c), [],
-                             "the scaffolded app must pass flightcheck check with no findings")
+                             "the scaffolded server must pass flightcheck check with no findings")
+            self.assertEqual(lint_source(client_c), [],
+                             "the scaffolded client must pass flightcheck check with no findings")
 
     def test_scaffold_with_path_uses_bare_binary_name(self):
         with tempfile.TemporaryDirectory() as tmp:

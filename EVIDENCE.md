@@ -8,7 +8,7 @@ All results below were produced on 25 Nov 2026 on a Linux host, using the free Q
 - QEMU: qemu-system-x86_64, installed on the host
 
 ## Unit tests
-`python3 -m unittest discover -s tests -v` in this directory: 5 tests, all pass.
+`python3 -m unittest discover -s tests -v` in this directory: 7 tests, all pass.
 
 ## flightcheck doctor
 Run against the real SDP install:
@@ -30,6 +30,20 @@ You are ready to build for QNX 8.0 in QEMU.
 
 ## qcc build
 The scaffold from `flightcheck init heartbeat_server` compiled clean with the real qcc into an ELF 64-bit QNX binary (interpreter /usr/lib/ldqnx-64.so.2, 13,736 bytes).
+
+## Client roundtrip (11 Dec 2026)
+The scaffold now also generates `heartbeat_client.c`. On 11 Dec 2026 the fresh scaffold was rebuilt with the real qcc into two ELF 64-bit QNX binaries (interpreter /usr/lib/ldqnx-64.so.2): `heartbeat_server`, 13,728 bytes, and `heartbeat_client`, 9,568 bytes. `flightcheck check` reports no findings on either file. A fresh mkqnximage QEMU image carrying both binaries was booted with qemu-system-x86_64, using the IFS file as the QEMU kernel. Console output:
+
+```
+FLIGHTCHECK-DEMO-LAUNCH: starting /data/heartbeat_server
+heartbeat_server ready on channel 1 at priority 21
+FLIGHTCHECK-DEMO-LAUNCH: starting /data/heartbeat_client
+FLIGHTCHECK-CLIENT: sent ping, got ok
+Startup complete
+QNX noname 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
+```
+
+The client opened the server by name with `name_open`, sent `ping` with `MsgSend`, and printed the `ok` reply from `MsgReply`. Message passing is now proven end to end on a live QNX 8.0 system, not only from the server side.
 
 ## flightcheck check
 `flightcheck check heartbeat_server/main.c` reports no findings. Breaking the scaffold on purpose (busy wait with sleep, deleted error check) is flagged with FC002, FC003, and FC006, as the codelab shows.

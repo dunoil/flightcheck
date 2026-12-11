@@ -17,11 +17,12 @@ In this codelab you will:
 3. Scaffold a real-time QNX server with `flightcheck init`.
 4. Read the code and see the two patterns every QNX app is built on: message passing and priority scheduling.
 5. Build with qcc and boot the app in QEMU.
-6. Break the code on purpose, catch it with `flightcheck check`, and fix it.
+6. Send the first message with the client and watch the roundtrip reply.
+7. Break the code on purpose, catch it with `flightcheck check`, and fix it.
 
-You need: a Linux, macOS, or Windows host, Python 3.10 or newer, about 50 minutes, and no target hardware. QEMU is the target.
+You need: a Linux, macOS, or Windows host, Python 3.10 or newer, about 55 minutes, and no target hardware. QEMU is the target.
 
-Verified end to end on 25 Nov 2026: QNX SDP 8.0 baseline 8.0.0.00141T202311271501L, qcc GCC 12.2.0, `flightcheck doctor` 7 PASS with 0 failures, and the scaffolded server booted live in QEMU.
+Verified end to end on 25 Nov 2026: QNX SDP 8.0 baseline 8.0.0.00141T202311271501L, qcc GCC 12.2.0, `flightcheck doctor` 7 PASS with 0 failures, and the scaffolded server booted live in QEMU. Verified again on 11 Dec 2026: the scaffolded client sent `ping` with MsgSend and printed the `ok` reply from the server, proving message passing end to end.
 
 ## Get QNX SDP 8.0
 Duration: 10
@@ -56,14 +57,14 @@ flightcheck init heartbeat_server
 cd heartbeat_server
 ```
 
-You now have `main.c`, a qcc `Makefile`, a `run-qemu.sh` script, and a README. This is a complete QNX program, not a stub.
+You now have `main.c`, `heartbeat_client.c`, a qcc `Makefile`, a `run-qemu.sh` script, and a README. This is a complete QNX program, not a stub.
 
 ## Read the two core patterns
 Duration: 10
 
 Open `main.c` and find:
 
-1. Message passing: `ChannelCreate` opens a channel, and the server blocks in `MsgReceive`. Clients send, the server receives, does the work, and replies with `MsgReply`. This synchronous pattern is the heartbeat of QNX: drivers, servers, and applications all talk this way.
+1. Message passing: `name_attach` creates a channel and registers it under a name, and the server blocks in `MsgReceive`. Clients find the server with `name_open`, send with `MsgSend`, the server receives, does the work, and replies with `MsgReply`. This synchronous pattern is the heartbeat of QNX: drivers, servers, and applications all talk this way.
 2. Priority scheduling: `sched_setscheduler` with SCHED_FIFO pins the server at priority 21. On QNX, when this thread is ready to run, it runs. That determinism is why QNX ships in vehicles and medical devices.
 
 Notice that every QNX call is checked for failure. The codelab lint step shows why.
@@ -83,17 +84,21 @@ Then build a QEMU system image with mkqnximage, the image builder that ships wit
 mkqnximage --type=qemu --noprompt --clean
 ```
 
-Add the binary to the data partition by appending one line to `local/snippets/data_files.custom`:
+Add both binaries to the data partition by appending two lines to `local/snippets/data_files.custom`:
 
 ```
 [uid=0 gid=0 perms=755] heartbeat_server=/path/to/heartbeat_server/heartbeat_server
+[uid=0 gid=0 perms=755] heartbeat_client=/path/to/heartbeat_server/heartbeat_client
 ```
 
-Start it at boot by appending to `local/snippets/post_start.custom`:
+Start them at boot by appending to `local/snippets/post_start.custom`:
 
 ```
 echo FLIGHTCHECK-DEMO-LAUNCH: starting /data/heartbeat_server
 /data/heartbeat_server &
+sleep 1
+echo FLIGHTCHECK-DEMO-LAUNCH: starting /data/heartbeat_client
+/data/heartbeat_client
 ```
 
 Rebuild the image, then boot it with the mkqnximage run recipe, which passes the IFS file as the QEMU kernel and attaches the disk image:
@@ -107,11 +112,24 @@ You should see the server start during boot. This is the output from a verified 
 ```
 FLIGHTCHECK-DEMO-LAUNCH: starting /data/heartbeat_server
 heartbeat_server ready on channel 1 at priority 21
+FLIGHTCHECK-DEMO-LAUNCH: starting /data/heartbeat_client
+FLIGHTCHECK-CLIENT: sent ping, got ok
 Startup complete
 QNX noname 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
 ```
 
 The server created its channel, set FIFO priority 21, and is blocked in MsgReceive waiting for a client.
+
+## Send the first message
+Duration: 5
+
+That last console line is the roundtrip. `heartbeat_client.c` opens the server by name with `name_open("heartbeat_server", 0)`, sends `ping` with `MsgSend`, and prints the reply it gets back from `MsgReply`. If you run the client yourself on a booted target, it prints:
+
+```
+FLIGHTCHECK-CLIENT: sent ping, got ok
+```
+
+If the client prints `name_open failed` instead, the server is not running yet: start the server first, then run the client. The server stays blocked in MsgReceive, so you can run the client as many times as you like and watch each `ping` come back `ok`.
 
 ## Lint it, break it, fix it
 Duration: 5
@@ -119,10 +137,10 @@ Duration: 5
 Run the linter on the clean scaffold:
 
 ```
-flightcheck check main.c
+flightcheck check main.c heartbeat_client.c
 ```
 
-It reports no findings. Now break it on purpose: replace the MsgReceive loop with a busy wait, and delete the `if (chid == -1)` error check after ChannelCreate:
+It reports no findings. Now break it on purpose: replace the MsgReceive loop with a busy wait, and delete the `if (attach == NULL)` error check after name_attach:
 
 ```
     while (1) {
@@ -130,6 +148,6 @@ It reports no findings. Now break it on purpose: replace the MsgReceive loop wit
     }
 ```
 
-Run check again. FlightCheck flags three problems: the busy wait loop with no blocking call (FC002), the sleep in a real-time path (FC003), and the channel with no MsgReceive loop (FC006). Note that FC001, the unchecked ChannelCreate rule, fires only when no error handling remains in the file at all, so if your file still checks errno anywhere, FC001 stays quiet. Restore the original code and confirm a clean report.
+Run check again. FlightCheck flags three problems: the busy wait loop with no blocking call (FC002), the sleep in a real-time path (FC003), and the channel with no MsgReceive loop (FC006). Note that FC001, the unchecked channel creation rule, fires only when no error handling remains in the file at all, so if your file still checks errno anywhere, FC001 stays quiet. Restore the original code and confirm a clean report.
 
-You now know the full loop: doctor, scaffold, build, boot, lint. Every QNX project you start from here reuses it.
+You now know the full loop: doctor, scaffold, build, boot, roundtrip, lint. Every QNX project you start from here reuses it.

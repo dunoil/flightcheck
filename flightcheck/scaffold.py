@@ -10,17 +10,21 @@ MAIN_C = r"""/*
 #include <errno.h>
 #include <string.h>
 #include <sys/neutrino.h>
+#include <sys/dispatch.h>
 #include <sys/iofunc.h>
 #include <sched.h>
 
 int main(int argc, char *argv[]) {{
-    /* Default channel flags keep QNX priority inheritance: a client that
-       blocks this server lends it its priority, which bounds inversion. */
-    int chid = ChannelCreate(0);
-    if (chid == -1) {{
-        fprintf(stderr, "ChannelCreate failed: %s\n", strerror(errno));
+    /* name_attach creates the channel and registers it under this name, so
+       a client can find it with name_open. Default channel flags keep QNX
+       priority inheritance: a client that blocks this server lends it its
+       priority, which bounds inversion. */
+    name_attach_t *attach = name_attach(0, "{name}", 0);
+    if (attach == NULL) {{
+        fprintf(stderr, "name_attach failed: %s\n", strerror(errno));
         return EXIT_FAILURE;
     }}
+    int chid = attach->chid;
 
     struct sched_param params;
     params.sched_priority = 21;
@@ -50,7 +54,39 @@ int main(int argc, char *argv[]) {{
             fprintf(stderr, "MsgReply failed: %s\n", strerror(errno));
         }}
     }}
-    ChannelDestroy(chid);
+    name_detach(attach, 0);
+    return EXIT_SUCCESS;
+}}
+"""
+
+CLIENT_C = r"""/*
+ * heartbeat_client: a minimal QNX 8.0 client for the FlightCheck scaffold.
+ * Opens the server by name, sends one message, and prints the reply.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <errno.h>
+#include <string.h>
+#include <sys/neutrino.h>
+#include <sys/dispatch.h>
+
+int main(int argc, char *argv[]) {{
+    int coid = name_open("{name}", 0);
+    if (coid == -1) {{
+        fprintf(stderr, "name_open failed: %s\n", strerror(errno));
+        return EXIT_FAILURE;
+    }}
+
+    char reply[16] = {{0}};
+    if (MsgSend(coid, "ping", 5, reply, sizeof(reply)) == -1) {{
+        fprintf(stderr, "MsgSend failed: %s\n", strerror(errno));
+        ConnectDetach(coid);
+        return EXIT_FAILURE;
+    }}
+
+    printf("FLIGHTCHECK-CLIENT: sent ping, got %s\n", reply);
+    fflush(stdout);
+    ConnectDetach(coid);
     return EXIT_SUCCESS;
 }}
 """
@@ -59,22 +95,27 @@ MAKEFILE = """# QNX 8.0 build. Requires QNX_HOST and QNX_TARGET from qnxsdp-env.
 CC = qcc
 CFLAGS = -Vgcc_ntox86_64 -Wall -O2
 TARGET = {name}
+CLIENT = heartbeat_client
 
-all: $(TARGET)
+all: $(TARGET) $(CLIENT)
 
 $(TARGET): main.c
 \t$(CC) $(CFLAGS) -o $@ main.c
 
+$(CLIENT): heartbeat_client.c
+\t$(CC) $(CFLAGS) -o $@ heartbeat_client.c
+
 clean:
-\trm -f $(TARGET)
+\trm -f $(TARGET) $(CLIENT)
 
 .PHONY: all clean
 """
 
 RUN_QEMU = """#!/bin/sh
 # Boot the scaffolded app with mkqnximage, the image builder in QNX SDP 8.0.
-# Add {name} to the data partition in local/snippets/data_files.custom,
-# launch it from local/snippets/post_start.custom, then boot with
+# Add {name} and heartbeat_client to the data partition in
+# local/snippets/data_files.custom, launch them from
+# local/snippets/post_start.custom, then boot with
 # qemu-system-x86_64 -kernel output/ifs.bin. Full commands: codelab step 5.
 echo "Build first:  make"
 echo "Then follow codelab step 5 to build the QEMU image and run {name}."
@@ -82,19 +123,24 @@ echo "Then follow codelab step 5 to build the QEMU image and run {name}."
 
 README = """# {name}
 
-A real-time QNX 8.0 server scaffolded by FlightCheck.
+A real-time QNX 8.0 server scaffolded by FlightCheck, plus a small client
+that exercises it end to end.
 
 ## Build
 1. Install QNX SDP 8.0 via QNX Everywhere (free for non-commercial use).
 2. Source the environment: `. $HOME/qnx800/qnxsdp-env.sh` (adjust to your install path).
-3. Run `make`. This invokes qcc for the x86_64 QNX target.
+3. Run `make`. This invokes qcc for the x86_64 QNX target and builds both
+   `{name}` and `heartbeat_client`.
 
 ## Run
 Follow the FlightCheck codelab to build a QEMU system image with mkqnximage
-and boot this binary, or copy it to any QNX 8.0 target and run it directly.
+and boot these binaries, or copy them to any QNX 8.0 target and run them
+directly. Start `{name}` first, then run `heartbeat_client`: it opens the
+server by name, sends `ping` with MsgSend, and prints the `ok` reply.
 
 ## What it shows
-- ChannelCreate and MsgReceive message passing, the core QNX IPC pattern
+- name_attach, MsgReceive, and MsgReply message passing, the core QNX IPC pattern
+- name_open and MsgSend from a real client, completing the roundtrip
 - Fixed priority FIFO scheduling with sched_setscheduler
 - Error handling on every QNX API call, checked by `flightcheck check`
 """
@@ -110,6 +156,7 @@ def scaffold(base_dir, name):
     app_name = os.path.basename(name.rstrip("/")) or name
     files = {
         "main.c": MAIN_C.format(name=app_name),
+        "heartbeat_client.c": CLIENT_C.format(name=app_name),
         "Makefile": MAKEFILE.format(name=app_name),
         "run-qemu.sh": RUN_QEMU.format(name=app_name),
         "README.md": README.format(name=app_name),

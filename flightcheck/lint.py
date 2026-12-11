@@ -20,17 +20,19 @@ def _loop_body(lines, start, span=20):
 def lint_source(text):
     findings = []
     lines = text.splitlines()
-    has_channel_create = "ChannelCreate" in text
-    has_error_check = ("== -1" in text) or ("< 0" in text) or ("errno" in text)
+    # name_attach creates and names a channel, so it is channel creation
+    # for the same rules as ChannelCreate.
+    has_channel_create = ("ChannelCreate" in text) or ("name_attach" in text)
+    has_error_check = ("== -1" in text) or ("< 0" in text) or ("errno" in text) or ("== NULL" in text)
     mentions_priority_flags = ("_NTO_CHF" in text) or ("priority inheritance" in text.lower())
 
     for i, line in enumerate(lines, start=1):
-        if re.search(r"=\s*ChannelCreate\s*\(", line) and not has_error_check:
+        if re.search(r"=\s*(ChannelCreate|name_attach)\s*\(", line) and not has_error_check:
             findings.append(Finding("FC001-channelcreate-unchecked", i,
-                                    "ChannelCreate result has no error check in this file: test it against -1 and handle errno before use."))
-        if "ChannelCreate" in line and not mentions_priority_flags:
+                                    "Channel creation result has no error check in this file: test it against -1 (ChannelCreate) or NULL (name_attach) and handle errno before use."))
+        if ("ChannelCreate" in line or "name_attach" in line) and not mentions_priority_flags:
             findings.append(Finding("FC004-no-priority-inheritance", i,
-                                    "ChannelCreate with default flags: confirm priority behavior for your clients, or pass _NTO_CHF flags explicitly and document the choice."))
+                                    "Channel created with default flags: confirm priority behavior for your clients, or pass _NTO_CHF flags explicitly and document the choice."))
         if re.search(r"\b(sleep|usleep)\s*\(", line):
             findings.append(Finding("FC003-sleep-in-rt-path", i,
                                     "Sleep call found: in a real-time path prefer timer based waits (TimerCreate, ClockPeriod) so latency stays bounded."))
@@ -45,7 +47,7 @@ def lint_source(text):
 
     if has_channel_create and "MsgReceive" not in text:
         findings.append(Finding("FC006-no-msgreceive", 1,
-                                "ChannelCreate without MsgReceive: a QNX server channel should block on MsgReceive to receive client pulses and messages."))
+                                "Channel created without MsgReceive: a QNX server channel should block on MsgReceive to receive client pulses and messages."))
     return findings
 
 
